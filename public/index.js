@@ -2,7 +2,6 @@
   const $ = (s) => document.querySelector(s);
   const { api, getKey, setKey, clearKey } = window.noirAuth;
 
-  // Hero ticker preview
   const al = 'abcdefghijklmnopqrstuvwxyz0123456789';
   const tname = $('#tname');
   const tstate = $('.tick .state');
@@ -42,7 +41,6 @@
   let running = false;
   let hits = [];
   let stats = { done: 0, hit: 0, taken: 0, err: 0 };
-
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   function getQueue() {
@@ -55,8 +53,7 @@
   }
 
   function syncQueueCount() {
-    const el = $('#queueCount');
-    if (el) el.textContent = `${getQueue().length} names`;
+    if ($('#queueCount')) $('#queueCount').textContent = `${getQueue().length} names`;
   }
 
   $('#queueList')?.addEventListener('input', syncQueueCount);
@@ -111,10 +108,28 @@
     try {
       const d = await api('proxies', 'POST', { raw: $('#proxyRaw').value });
       $('#proxyBadge').textContent = `PROXIES: ${d.count}`;
-      $('#proxySavedMsg').textContent = 'Saved.';
-      setTimeout(() => { $('#proxySavedMsg').textContent = ''; }, 2000);
+      $('#proxyMsg').textContent = `Saved (${d.count} valid).`;
+      setTimeout(() => { $('#proxyMsg').textContent = ''; }, 2500);
     } catch (e) {
       alert(e.message);
+    }
+  });
+
+  $('#syncApiBtn')?.addEventListener('click', async () => {
+    if (!getKey()) return openDlg();
+    $('#syncApiBtn').disabled = true;
+    $('#proxyMsg').textContent = 'Syncing from proxy APIs...';
+    try {
+      const d = await api('proxies/sync', 'POST', { apiUrls: $('#proxyApiUrls').value });
+      const fresh = await api('proxies');
+      $('#proxyRaw').value = fresh.raw || '';
+      $('#proxyBadge').textContent = `PROXIES: ${d.totalCount}`;
+      $('#proxyMsg').textContent = `Synced! Total pool: ${d.totalCount}`;
+    } catch (e) {
+      $('#proxyMsg').textContent = e.message;
+    } finally {
+      $('#syncApiBtn').disabled = false;
+      setTimeout(() => { $('#proxyMsg').textContent = ''; }, 3500);
     }
   });
 
@@ -169,7 +184,8 @@
     let cls = 'st-warn';
     if (item.status === 'available') { stText = 'AVAILABLE'; cls = 'st-ok'; }
     else if (item.status === 'taken') { stText = 'TAKEN'; cls = 'st-bad'; }
-    else if (item.status === 'ratelimit') { stText = `429 (${item.retryAfter || 2}s)`; }
+    else if (item.status === 'ratelimit') { stText = `429 (${item.retryAfter || 3}s)`; }
+    else if (item.status === 'proxy_error') { stText = `PROXY (${item.code || 'ERR'})`; }
     row.innerHTML = `<span><b>@${item.username}</b> <small style="color:var(--dim)">${item.lane || ''}</small></span><span class="${cls}">${stText}</span>`;
     feed.prepend(row);
     if (feed.children.length > 250) feed.lastElementChild.remove();
@@ -185,7 +201,7 @@
     $('#stopBtn').disabled = false;
 
     const threads = parseInt($('#threadSel').value, 10) || 2;
-    const delay = Math.max(40, parseInt($('#delayInput').value, 10) || 450);
+    const delay = Math.max(50, parseInt($('#delayInput').value, 10) || 650);
     const useProxy = $('#proxySel').value === 'true';
     const retryMode = $('#retrySel').value;
 
@@ -210,7 +226,7 @@
           queue.push(username);
           $('#queueList').value = queue.join('\n');
           syncQueueCount();
-          await sleep(data.status === 'ratelimit' ? Math.min(7000, (data.retryAfter || 2) * 1000) : 500);
+          await sleep(data.status === 'ratelimit' ? Math.min(8000, (data.retryAfter || 3) * 1000) : 500);
           continue;
         }
 
