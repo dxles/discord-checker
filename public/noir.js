@@ -1,17 +1,5 @@
 (() => {
   const $ = (s) => document.querySelector(s);
-  const $$ = (s) => document.querySelectorAll(s);
-
-  const io = new IntersectionObserver(
-    (entries) => entries.forEach((e) => {
-      if (e.isIntersecting) {
-        e.target.classList.add('in');
-        io.unobserve(e.target);
-      }
-    }),
-    { threshold: 0.1 }
-  );
-  $$('.rv').forEach((el) => io.observe(el));
 
   const spot = $('.spot');
   if (spot && !matchMedia('(pointer:coarse)').matches) {
