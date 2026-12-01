@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#020202">
-<title>dxles // Username Checker</title>
+<title>dxles // Noir Checker</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -19,9 +19,9 @@
   <a class="logo" href="#top">dxles<i>.</i></a>
   <nav class="menu">
     <a href="#top" aria-current="page">Checker</a>
-    <a href="#panel">Generator & Queue</a>
+    <a href="#panel">Console</a>
   </nav>
-  <span style="display:flex;gap:8px;align-items:center">
+  <span style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
     <span class="pill" id="sessionBadge">KEY: LOCKED</span>
     <span class="pill" id="proxyBadge">PROXIES: 0</span>
     <button class="btn sm solid" id="openKeyBtn">enter key</button>
@@ -32,28 +32,28 @@
 <main id="top">
   <div class="wrap">
     <section class="hero">
-      <span class="badge rv">key protected &#183; proxy rotation &#183; auto retry</span>
-      <h1 class="rv">Noir <span class="soft">Checker</span></h1>
-      <p class="rv">Generate usernames, rotate proxies automatically, dodge rate limits, and collect available names live.</p>
-      <div class="cta rv">
-        <button class="btn solid" id="heroKeyBtn">unlock with key</button>
-        <a class="btn bare" href="#panel">go to console</a>
+      <span class="badge">api proxy sync &#183; key gated &#183; auto retry</span>
+      <h1>Noir <span class="soft">Checker</span></h1>
+      <p>Sync proxies from APIs, generate usernames, dodge rate limits with automatic cooldown & retry, and capture available names.</p>
+      <div class="cta">
+        <button class="btn solid" id="heroKeyBtn">unlock console</button>
+        <a class="btn bare" href="#panel">open panel</a>
       </div>
       <div class="tick" aria-hidden="true">
         <span class="name" id="tname">a1b2</span>
         <span class="state open">open</span>
       </div>
-      <div class="stats rv" aria-hidden="true">
+      <div class="stats" aria-hidden="true">
         <div><b>API</b><span>live check</span></div>
-        <div><b>429</b><span>auto backoff</span></div>
-        <div><b>0</b><span>dropped names</span></div>
+        <div><b>429</b><span>auto retry</span></div>
+        <div><b>0</b><span>dropped</span></div>
       </div>
     </section>
 
     <div class="marq" aria-hidden="true">
       <div>
-        <span>proxy rotation</span><span>random generator</span><span>auto retry</span><span>key gated</span><span>instant export</span>
-        <span>proxy rotation</span><span>random generator</span><span>auto retry</span><span>key gated</span><span>instant export</span>
+        <span>api proxy fetch</span><span>auto cooldown</span><span>random generator</span><span>key auth</span><span>instant export</span>
+        <span>api proxy fetch</span><span>auto cooldown</span><span>random generator</span><span>key auth</span><span>instant export</span>
       </div>
     </div>
 
@@ -61,20 +61,24 @@
       <div class="row2" style="justify-content:space-between;align-items:center;margin-bottom:10px">
         <div>
           <h2>Checker Console</h2>
-          <p class="fsub">Enter a valid key, load proxies if needed, generate or paste names, and start.</p>
+          <p class="fsub">Unlock with your key, pull proxies from APIs or paste your own, generate names, and start.</p>
         </div>
         <div style="display:flex;gap:8px;flex:0 0 auto">
-          <button class="btn sm bare" id="toggleProxyBox">proxies</button>
+          <button class="btn sm bare" id="toggleProxyBox">proxies & api</button>
         </div>
       </div>
 
       <div class="panel" id="proxyBox" hidden style="margin-bottom:14px">
-        <h2>Proxy Pool <small>ip:port or ip:port:user:pass or socks5://</small></h2>
-        <textarea id="proxyRaw" placeholder="127.0.0.1:8080&#10;user:pass@ip:port"></textarea>
-        <div class="row2" style="margin-top:10px;align-items:center">
-          <button class="btn sm solid" id="saveProxyBtn">save proxies</button>
-          <span id="proxySavedMsg" style="color:var(--ok);font-size:12.5px"></span>
+        <h2>Proxy Pool & Provider APIs <small>ip:port or ip:port:user:pass</small></h2>
+        <label for="proxyApiUrls">Custom Proxy API URLs (optional, one per line)</label>
+        <textarea id="proxyApiUrls" style="min-height:70px" placeholder="https://your-proxy-provider.com/api/list..."></textarea>
+        <div class="row2" style="margin-top:8px;align-items:center">
+          <button class="btn sm solid" id="syncApiBtn">sync from apis</button>
+          <button class="btn sm bare" id="saveProxyBtn">save manual list</button>
+          <span id="proxyMsg" style="color:var(--ok);font-size:12px"></span>
         </div>
+        <label for="proxyRaw">Active Proxy List (proxies.txt)</label>
+        <textarea id="proxyRaw" placeholder="ip:port&#10;ip:port:user:pass"></textarea>
       </div>
 
       <div class="dash">
@@ -107,14 +111,14 @@
               <div>
                 <label for="threadSel">Threads</label>
                 <select id="threadSel">
-                  <option value="1">1 Thread</option>
-                  <option value="2" selected>2 Threads</option>
+                  <option value="1" selected>1 Thread</option>
+                  <option value="2">2 Threads</option>
                   <option value="4">4 Threads</option>
                 </select>
               </div>
               <div>
                 <label for="delayInput">Delay (ms)</label>
-                <input id="delayInput" type="number" value="450" min="40">
+                <input id="delayInput" type="number" value="700" min="50">
               </div>
             </div>
             <div class="row2">
