@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#020202">
+<title>dxles // Username Checker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/noir.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<div class="spot" aria-hidden="true"></div>
+
+<header class="nav">
+  <a class="logo" href="#top">dxles<i>.</i></a>
+  <nav class="menu">
+    <a href="#top" aria-current="page">Checker</a>
+    <a href="#panel">Generator & Queue</a>
+  </nav>
+  <span style="display:flex;gap:8px;align-items:center">
+    <span class="pill" id="sessionBadge">KEY: LOCKED</span>
+    <span class="pill" id="proxyBadge">PROXIES: 0</span>
+    <button class="btn sm solid" id="openKeyBtn">enter key</button>
+    <button class="btn sm bare" id="logoutBtn" hidden>lock</button>
+  </span>
+</header>
+
+<main id="top">
+  <div class="wrap">
+    <section class="hero">
+      <span class="badge rv">key protected &#183; proxy rotation &#183; auto retry</span>
+      <h1 class="rv">Noir <span class="soft">Checker</span></h1>
+      <p class="rv">Generate usernames, rotate proxies automatically, dodge rate limits, and collect available names live.</p>
+      <div class="cta rv">
+        <button class="btn solid" id="heroKeyBtn">unlock with key</button>
+        <a class="btn bare" href="#panel">go to console</a>
+      </div>
+      <div class="tick" aria-hidden="true">
+        <span class="name" id="tname">a1b2</span>
+        <span class="state open">open</span>
+      </div>
+      <div class="stats rv" aria-hidden="true">
+        <div><b>API</b><span>live check</span></div>
+        <div><b>429</b><span>auto backoff</span></div>
+        <div><b>0</b><span>dropped names</span></div>
+      </div>
+    </section>
+
+    <div class="marq" aria-hidden="true">
+      <div>
+        <span>proxy rotation</span><span>random generator</span><span>auto retry</span><span>key gated</span><span>instant export</span>
+        <span>proxy rotation</span><span>random generator</span><span>auto retry</span><span>key gated</span><span>instant export</span>
+      </div>
+    </div>
+
+    <section class="sect" id="panel">
+      <div class="row2" style="justify-content:space-between;align-items:center;margin-bottom:10px">
+        <div>
+          <h2>Checker Console</h2>
+          <p class="fsub">Enter a valid key, load proxies if needed, generate or paste names, and start.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex:0 0 auto">
+          <button class="btn sm bare" id="toggleProxyBox">proxies</button>
+        </div>
+      </div>
+
+      <div class="panel" id="proxyBox" hidden style="margin-bottom:14px">
+        <h2>Proxy Pool <small>ip:port or ip:port:user:pass or socks5://</small></h2>
+        <textarea id="proxyRaw" placeholder="127.0.0.1:8080&#10;user:pass@ip:port"></textarea>
+        <div class="row2" style="margin-top:10px;align-items:center">
+          <button class="btn sm solid" id="saveProxyBtn">save proxies</button>
+          <span id="proxySavedMsg" style="color:var(--ok);font-size:12.5px"></span>
+        </div>
+      </div>
+
+      <div class="dash">
+        <div class="col">
+          <div class="panel">
+            <h2>Username Generator</h2>
+            <label for="genMode">Pattern</label>
+            <select id="genMode">
+              <option value="4l">4 Letters (abcd)</option>
+              <option value="3l">3 Letters (xyz)</option>
+              <option value="4c">4 Alphanumeric (k9x2)</option>
+              <option value="cvvc">CVVC Short (mira, zeno)</option>
+              <option value="sep">Dot / Underscore (a.bc, x_yz)</option>
+            </select>
+            <div class="row2">
+              <div>
+                <label for="genCount">Amount</label>
+                <input id="genCount" type="number" value="50" min="1" max="2000">
+              </div>
+              <div style="display:flex;align-items:flex-end">
+                <button class="btn solid" id="genBtn" style="width:100%">generate</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel">
+            <h2>Queue <small id="queueCount">0 names</small></h2>
+            <textarea id="queueList" placeholder="One username per line..."></textarea>
+            <div class="row2">
+              <div>
+                <label for="threadSel">Threads</label>
+                <select id="threadSel">
+                  <option value="1">1 Thread</option>
+                  <option value="2" selected>2 Threads</option>
+                  <option value="4">4 Threads</option>
+                </select>
+              </div>
+              <div>
+                <label for="delayInput">Delay (ms)</label>
+                <input id="delayInput" type="number" value="450" min="40">
+              </div>
+            </div>
+            <div class="row2">
+              <div>
+                <label for="proxySel">Routing</label>
+                <select id="proxySel">
+                  <option value="true" selected>Proxy Pool</option>
+                  <option value="false">Direct IP</option>
+                </select>
+              </div>
+              <div>
+                <label for="retrySel">On 429 / Error</label>
+                <select id="retrySel">
+                  <option value="retry" selected>Auto Retry</option>
+                  <option value="skip">Skip</option>
+                </select>
+              </div>
+            </div>
+            <div class="row2" style="margin-top:12px">
+              <button class="btn solid" id="startBtn">start</button>
+              <button class="btn bare" id="stopBtn" disabled>stop</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel">
+          <h2>Results</h2>
+          <div class="mini-stats">
+            <div class="m-box"><span>Checked</span><b id="stDone">0</b></div>
+            <div class="m-box"><span>Available</span><b id="stHit" style="color:var(--ok)">0</b></div>
+            <div class="m-box"><span>Taken</span><b id="stTaken" style="color:var(--bad)">0</b></div>
+            <div class="m-box"><span>429 / Err</span><b id="stErr" style="color:var(--warn)">0</b></div>
+          </div>
+
+          <div class="hits-box">
+            <div class="row2" style="justify-content:space-between;align-items:center">
+              <span style="font-size:11.5px;font-weight:600;color:var(--ok);letter-spacing:.08em">AVAILABLE HITS</span>
+              <span style="display:flex;gap:6px;flex:0 0 auto">
+                <button class="btn sm bare" id="copyHitsBtn">copy</button>
+                <button class="btn sm bare" id="dlHitsBtn">.txt</button>
+              </span>
+            </div>
+            <div class="hits-chips" id="hitsChips"></div>
+          </div>
+
+          <div class="row2" style="justify-content:space-between;align-items:center;margin-bottom:6px">
+            <span class="kicker">live log</span>
+            <button class="btn sm bare" id="clearFeedBtn">clear</button>
+          </div>
+          <div id="feed"></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<dialog id="keyDlg">
+  <h2>Enter Access Key</h2>
+  <p class="fsub" style="margin:0 0 10px">Unlock the checker console with your license key.</p>
+  <label for="keyInput">License Key</label>
+  <input id="keyInput" type="password" placeholder="DXLES-NOIR-2026">
+  <div class="err" id="keyErr"></div>
+  <div class="row2" style="margin-top:12px">
+    <button class="btn bare" id="closeDlgBtn">cancel</button>
+    <button class="btn solid" id="submitKeyBtn">unlock</button>
+  </div>
+</dialog>
+
+<footer>
+  <div class="blegal">
+    <span>dxles // noir checker</span>
+    <span><a href="#top">top</a></span>
+  </div>
+</footer>
+
+<script src="/noir.js"></script>
+<script src="/index.js"></script>
+</body>
+</html>
