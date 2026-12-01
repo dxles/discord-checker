@@ -108,8 +108,8 @@
     try {
       const d = await api('proxies', 'POST', { raw: $('#proxyRaw').value });
       $('#proxyBadge').textContent = `PROXIES: ${d.count}`;
-      $('#proxyMsg').textContent = `Saved (${d.count} valid).`;
-      setTimeout(() => { $('#proxyMsg').textContent = ''; }, 2500);
+      if ($('#proxyMsg')) $('#proxyMsg').textContent = `Saved (${d.count} valid).`;
+      setTimeout(() => { if ($('#proxyMsg')) $('#proxyMsg').textContent = ''; }, 2500);
     } catch (e) {
       alert(e.message);
     }
@@ -118,18 +118,27 @@
   $('#syncApiBtn')?.addEventListener('click', async () => {
     if (!getKey()) return openDlg();
     $('#syncApiBtn').disabled = true;
-    $('#proxyMsg').textContent = 'Syncing from proxy APIs...';
+    if ($('#proxyMsg')) $('#proxyMsg').textContent = 'Fetching from selected proxy APIs...';
     try {
-      const d = await api('proxies/sync', 'POST', { apiUrls: $('#proxyApiUrls').value });
+      const provider = $('#proxyProviderSel')?.value || 'all';
+      const replace = $('#proxyReplaceSel')?.value === 'true';
+      const d = await api('proxies/sync', 'POST', {
+        provider,
+        replace,
+        apiUrls: $('#proxyApiUrls')?.value || ''
+      });
       const fresh = await api('proxies');
-      $('#proxyRaw').value = fresh.raw || '';
+      if ($('#proxyRaw')) $('#proxyRaw').value = fresh.raw || '';
       $('#proxyBadge').textContent = `PROXIES: ${d.totalCount}`;
-      $('#proxyMsg').textContent = `Synced! Total pool: ${d.totalCount}`;
+      const okCount = (d.report || []).filter((x) => x.ok).length;
+      if ($('#proxyMsg')) {
+        $('#proxyMsg').textContent = `Synced (${okCount}/${d.sourcesTried} APIs OK). Pool: ${d.totalCount}`;
+      }
     } catch (e) {
-      $('#proxyMsg').textContent = e.message;
+      if ($('#proxyMsg')) $('#proxyMsg').textContent = e.message;
     } finally {
       $('#syncApiBtn').disabled = false;
-      setTimeout(() => { $('#proxyMsg').textContent = ''; }, 3500);
+      setTimeout(() => { if ($('#proxyMsg')) $('#proxyMsg').textContent = ''; }, 4000);
     }
   });
 
@@ -202,8 +211,26 @@
 
     const threads = parseInt($('#threadSel').value, 10) || 2;
     const delay = Math.max(50, parseInt($('#delayInput').value, 10) || 650);
-    const useProxy = $('#proxySel').value === 'true';
+    const routing = $('#proxySel')?.value || 'proxy';
+    const useProxy = routing !== 'direct';
     const retryMode = $('#retrySel').value;
+
+    if (routing === 'api') {
+      try {
+        const provider = $('#proxyProviderSel')?.value || 'all';
+        const replace = $('#proxyReplaceSel')?.value === 'true';
+        const d = await api('proxies/sync', 'POST', {
+          provider,
+          replace,
+          apiUrls: $('#proxyApiUrls')?.value || ''
+        });
+        $('#proxyBadge').textContent = `PROXIES: ${d.totalCount}`;
+        if ($('#proxyRaw')) {
+          const fresh = await api('proxies');
+          $('#proxyRaw').value = fresh.raw || '';
+        }
+      } catch {}
+    }
 
     async function worker() {
       while (running && queue.length > 0) {
@@ -213,7 +240,13 @@
 
         let data;
         try {
-          data = await api('check', 'POST', { username, useProxy });
+          data = await api('check', 'POST', {
+            username,
+            useProxy,
+            routing,
+            provider: $('#proxyProviderSel')?.value || 'all',
+            apiUrls: $('#proxyApiUrls')?.value || ''
+          });
         } catch (err) {
           data = { username, status: 'error', code: err.message, lane: '-' };
         }
