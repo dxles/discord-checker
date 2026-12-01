@@ -14,6 +14,7 @@ app.use(express.json({ limit: '10mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
 let proxyCursor = 0;
+let autoSyncPromise = null;
 const cooldowns = new Map();
 const badProxies = new Set();
 
@@ -182,6 +183,7 @@ function saveProxies(list) {
   fs.writeFileSync(full, unique.join('\n') + (unique.length ? '\n' : ''), 'utf8');
   cooldowns.clear();
   badProxies.clear();
+  proxyCursor = 0;
   return unique.length;
 }
 
@@ -229,6 +231,59 @@ function pickProxy(list) {
   return pool[proxyCursor++ % pool.length];
 }
 
+async function syncFromApis({ providerId = 'all', replace = false, customUrls = [] } = {}) {
+  const envUrls = String(process.env.PROXY_API_URLS || '')
+    .split(/\r?\n|,/)
+    .map(u => u.trim())
+    .filter(u => /^https?:\/\//i.test(u));
+
+  const cleanCustomUrls = (Array.isArray(customUrls) ? customUrls : String(customUrls || '').split(/\r?\n|,/))
+    .map(u => String(u || '').trim())
+    .filter(u => /^https?:\/\//i.test(u));
+
+  let selectedTargets = [];
+  if (providerId === 'all') {
+    selectedTargets = Object.entries(PROXY_PROVIDERS).map(([id, p]) => ({ id, name: p.name, url: p.url }));
+  } else if (PROXY_PROVIDERS[providerId]) {
+    const p = PROXY_PROVIDERS[providerId];
+    selectedTargets = [{ id: providerId, name: p.name, url: p.url }];
+  }
+
+  for (const u of cleanCustomUrls) selectedTargets.push({ id: 'custom', name: 'Custom URL', url: u });
+  for (const u of envUrls) selectedTargets.push({ id: 'env', name: 'ENV URL', url: u });
+  if (!selectedTargets.length) {
+    selectedTargets = Object.entries(PROXY_PROVIDERS).map(([id, p]) => ({ id, name: p.name, url: p.url }));
+  }
+
+  const pool = new Set(replace ? [] : getProxies());
+  const report = [];
+
+  await Promise.all(
+    selectedTargets.map(async (target) => {
+      try {
+        const r = await axios.get(target.url, {
+          timeout: 10000,
+          headers: { 'User-Agent': 'Mozilla/5.0' }
+        });
+        const extracted = extractProxiesFromPayload(r.data);
+        for (const px of extracted) pool.add(px);
+        report.push({ name: target.name, ok: true, count: extracted.length });
+      } catch (err) {
+        report.push({ name: target.name, ok: false, error: err.code || err.message });
+      }
+    })
+  );
+
+  const totalCount = saveProxies([...pool]);
+  return {
+    ok: true,
+    provider: providerId,
+    sourcesTried: selectedTargets.length,
+    totalCount,
+    report
+  };
+}
+
 function requireAuth(req, res, next) {
   const key = String(req.headers['x-access-key'] || req.body?.key || '').trim();
   const keys = getKeys();
@@ -273,71 +328,38 @@ app.post('/api/proxies', requireAuth, (req, res) => {
 });
 
 app.post('/api/proxies/sync', requireAuth, async (req, res) => {
-  const providerId = String(req.body?.provider || 'all').trim();
-  const replacePool = Boolean(req.body?.replace);
-
-  const customUrls = String(req.body?.apiUrls || '')
-    .split(/\r?\n|,/)
-    .map(u => u.trim())
-    .filter(u => /^https?:\/\//i.test(u));
-
-  const envUrls = String(process.env.PROXY_API_URLS || '')
-    .split(/\r?\n|,/)
-    .map(u => u.trim())
-    .filter(u => /^https?:\/\//i.test(u));
-
-  let selectedTargets = [];
-  if (providerId === 'all') {
-    selectedTargets = Object.entries(PROXY_PROVIDERS).map(([id, p]) => ({ id, name: p.name, url: p.url }));
-  } else if (PROXY_PROVIDERS[providerId]) {
-    const p = PROXY_PROVIDERS[providerId];
-    selectedTargets = [{ id: providerId, name: p.name, url: p.url }];
-  }
-
-  for (const u of customUrls) selectedTargets.push({ id: 'custom', name: 'Custom URL', url: u });
-  for (const u of envUrls) selectedTargets.push({ id: 'env', name: 'ENV URL', url: u });
-  if (!selectedTargets.length) {
-    selectedTargets = Object.entries(PROXY_PROVIDERS).map(([id, p]) => ({ id, name: p.name, url: p.url }));
-  }
-
-  const pool = new Set(replacePool ? [] : getProxies());
-  const report = [];
-
-  await Promise.all(
-    selectedTargets.map(async (target) => {
-      try {
-        const r = await axios.get(target.url, {
-          timeout: 10000,
-          headers: { 'User-Agent': 'Mozilla/5.0' }
-        });
-        const extracted = extractProxiesFromPayload(r.data);
-        for (const px of extracted) pool.add(px);
-        report.push({ name: target.name, ok: true, count: extracted.length });
-      } catch (err) {
-        report.push({ name: target.name, ok: false, error: err.code || err.message });
-      }
-    })
-  );
-
-  const totalCount = saveProxies([...pool]);
-  res.json({
-    ok: true,
-    provider: providerId,
-    sourcesTried: selectedTargets.length,
-    totalCount,
-    report
+  const result = await syncFromApis({
+    providerId: String(req.body?.provider || 'all').trim(),
+    replace: Boolean(req.body?.replace),
+    customUrls: req.body?.apiUrls || ''
   });
+  res.json(result);
 });
 
 app.post('/api/check', requireAuth, async (req, res) => {
   const username = String(req.body?.username || '').trim().toLowerCase();
-  const useProxy = req.body?.useProxy !== false;
+  const routing = String(req.body?.routing || (req.body?.useProxy === false ? 'direct' : 'proxy')).toLowerCase();
+  const useProxy = routing !== 'direct';
 
   if (!/^[a-z0-9_.]{2,32}$/.test(username) || username.includes('..')) {
     return res.json({ username, status: 'invalid', lane: 'local' });
   }
 
-  const proxies = getProxies();
+  let proxies = getProxies();
+  if (useProxy && routing === 'api' && proxies.length === 0) {
+    if (!autoSyncPromise) {
+      autoSyncPromise = syncFromApis({
+        providerId: String(req.body?.provider || 'all').trim(),
+        replace: false,
+        customUrls: req.body?.apiUrls || ''
+      }).finally(() => {
+        autoSyncPromise = null;
+      });
+    }
+    await autoSyncPromise;
+    proxies = getProxies();
+  }
+
   let chosen = null;
   let agents = { httpAgent: null, httpsAgent: null };
   let lane = 'direct';
