@@ -9,24 +9,54 @@ import { SocksProxyAgent } from 'socks-proxy-agent';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const app = express();
 
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '5mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-let proxyIdx = 0;
+let proxyCursor = 0;
 const cooldowns = new Map();
+
+const DEFAULT_FREE_APIS = [
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=displayproxies&protocol=http&proxy_format=ipport&format=text&timeout=5000',
+  'https://api.proxyscrape.com/v4/free-proxy-list/get?request=displayproxies&protocol=socks5&proxy_format=ipport&format=text&timeout=5000',
+  'https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/http/data.txt',
+  'https://cdn.jsdelivr.net/gh/proxifly/free-proxy-list@main/proxies/protocols/socks5/data.txt'
+];
 
 function ensureFile(file, fallback = '') {
   const full = path.join(__dirname, file);
-  if (!fs.existsSync(full)) fs.writeFileSync(full, fallback, 'utf8');
+  if (!fs.existsSync(full)) {
+    fs.writeFileSync(full, fallback, 'utf8');
+  }
   return full;
+}
+
+function isValidProxy(line) {
+  const clean = String(line || '').trim();
+  if (!clean || clean.startsWith('#')) return false;
+  return /^(https?:\/\/|socks[45]:\/\/)?(\d{1,3}\.){3}\d{1,3}:\d{2,5}(:[^\s:]+:[^\s:]+)?$/i.test(clean);
+}
+
+function parseProxyLines(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map(l => l.trim())
+    .filter(isValidProxy);
 }
 
 function getProxies() {
   const full = ensureFile('proxies.txt');
   return fs.readFileSync(full, 'utf8')
     .split(/\r?\n/)
-    .map(line => line.trim())
-    .filter(line => line && !line.startsWith('#'));
+    .map(l => l.trim())
+    .filter(isValidProxy);
+}
+
+function saveProxies(list) {
+  const unique = [...new Set(list.map(x => x.trim()).filter(isValidProxy))];
+  const full = ensureFile('proxies.txt');
+  fs.writeFileSync(full, unique.join('\n') + (unique.length ? '\n' : ''), 'utf8');
+  cooldowns.clear();
+  return unique.length;
 }
 
 function getKeys() {
@@ -37,28 +67,33 @@ function getKeys() {
   return JSON.parse(fs.readFileSync(full, 'utf8'));
 }
 
-function createAgent(raw) {
+function makeAgent(raw) {
   if (!raw) return null;
-  let url = raw;
+  let target = raw;
   if (!/^(https?|socks[45]):\/\//i.test(raw)) {
-    const p = raw.split(':');
-    if (p.length === 4) url = `http://${p[2]}:${p[3]}@${p[0]}:${p[1]}`;
-    else if (p.length === 2) url = `http://${p[0]}:${p[1]}`;
+    const parts = raw.split(':');
+    if (parts.length === 4) {
+      target = `http://${encodeURIComponent(parts[2])}:${encodeURIComponent(parts[3])}@${parts[0]}:${parts[1]}`;
+    } else if (parts.length === 2) {
+      target = `http://${parts[0]}:${parts[1]}`;
+    }
   }
-  return /^socks/i.test(url) ? new SocksProxyAgent(url) : new HttpsProxyAgent(url);
+  return /^socks/i.test(target) ? new SocksProxyAgent(target) : new HttpsProxyAgent(target);
 }
 
 function pickProxy(list) {
   const now = Date.now();
   for (let i = 0; i < list.length; i++) {
-    const p = list[proxyIdx % list.length];
-    proxyIdx++;
-    if ((cooldowns.get(p) || 0) <= now) return p;
+    const candidate = list[proxyCursor % list.length];
+    proxyCursor++;
+    if ((cooldowns.get(candidate) || 0) <= now) {
+      return candidate;
+    }
   }
-  return list[proxyIdx++ % list.length];
+  return list[proxyCursor++ % list.length];
 }
 
-function checkKey(req, res, next) {
+function requireAuth(req, res, next) {
   const key = String(req.headers['x-access-key'] || req.body?.key || '').trim();
   const keys = getKeys();
   if (!key || !keys[key] || !keys[key].active) {
@@ -68,7 +103,7 @@ function checkKey(req, res, next) {
   next();
 }
 
-app.post('/api/auth', checkKey, (req, res) => {
+app.post('/api/auth', requireAuth, (req, res) => {
   res.json({
     ok: true,
     label: req.keyMeta.label,
@@ -76,21 +111,54 @@ app.post('/api/auth', checkKey, (req, res) => {
   });
 });
 
-app.get('/api/proxies', checkKey, (req, res) => {
+app.get('/api/proxies', requireAuth, (req, res) => {
   res.json({
     raw: fs.readFileSync(ensureFile('proxies.txt'), 'utf8'),
     count: getProxies().length
   });
 });
 
-app.post('/api/proxies', checkKey, (req, res) => {
+app.post('/api/proxies', requireAuth, (req, res) => {
   const raw = String(req.body?.raw || '');
-  fs.writeFileSync(ensureFile('proxies.txt'), raw.trim() + (raw.trim() ? '\n' : ''), 'utf8');
-  cooldowns.clear();
-  res.json({ ok: true, count: getProxies().length });
+  const lines = raw.split(/\r?\n/).map(l => l.trim()).filter(l => l && !l.startsWith('#'));
+  const count = saveProxies(lines);
+  res.json({ ok: true, count });
 });
 
-app.post('/api/check', checkKey, async (req, res) => {
+app.post('/api/proxies/sync', requireAuth, async (req, res) => {
+  const customUrls = String(req.body?.apiUrls || '')
+    .split(/\r?\n|,/)
+    .map(u => u.trim())
+    .filter(u => /^https?:\/\//i.test(u));
+
+  const envUrls = String(process.env.PROXY_API_URLS || '')
+    .split(/\r?\n|,/)
+    .map(u => u.trim())
+    .filter(u => /^https?:\/\//i.test(u));
+
+  const urls = [...new Set([...customUrls, ...envUrls, ...DEFAULT_FREE_APIS])];
+  const merged = new Set(getProxies());
+  let fetchedFromApis = 0;
+
+  for (const url of urls) {
+    try {
+      const r = await axios.get(url, { timeout: 10000 });
+      const text = typeof r.data === 'string' ? r.data : JSON.stringify(r.data);
+      const parsed = parseProxyLines(text);
+      for (const p of parsed) {
+        merged.add(p);
+        fetchedFromApis++;
+      }
+    } catch {
+      // Hata veren API kaynağını atla
+    }
+  }
+
+  const totalCount = saveProxies([...merged]);
+  res.json({ ok: true, fetchedFromApis, totalCount });
+});
+
+app.post('/api/check', requireAuth, async (req, res) => {
   const username = String(req.body?.username || '').trim().toLowerCase();
   const useProxy = req.body?.useProxy !== false;
 
@@ -105,7 +173,7 @@ app.post('/api/check', checkKey, async (req, res) => {
 
   if (useProxy && proxies.length > 0) {
     chosen = pickProxy(proxies);
-    agent = createAgent(chosen);
+    agent = makeAgent(chosen);
     lane = chosen.includes('@') ? chosen.split('@')[1] : chosen;
   }
 
@@ -124,14 +192,16 @@ app.post('/api/check', checkKey, async (req, res) => {
         },
         httpAgent: agent,
         httpsAgent: agent,
-        timeout: 7000,
+        timeout: 9000,
         validateStatus: () => true
       }
     );
 
     if (r.status === 429) {
       const retryAfter = Number(r.data?.retry_after) || 3;
-      if (chosen) cooldowns.set(chosen, Date.now() + Math.max(2000, retryAfter * 1000));
+      if (chosen) {
+        cooldowns.set(chosen, Date.now() + Math.max(3000, retryAfter * 1000));
+      }
       return res.json({ username, status: 'ratelimit', retryAfter, lane });
     }
 
@@ -145,7 +215,9 @@ app.post('/api/check', checkKey, async (req, res) => {
 
     return res.json({ username, status: 'error', code: r.status, lane });
   } catch (err) {
-    if (chosen) cooldowns.set(chosen, Date.now() + 12000);
+    if (chosen) {
+      cooldowns.set(chosen, Date.now() + 15000);
+    }
     return res.json({
       username,
       status: 'proxy_error',
@@ -157,5 +229,5 @@ app.post('/api/check', checkKey, async (req, res) => {
 
 const PORT = process.env.PORT || 3000;
 app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Listening on http://0.0.0.0:${PORT}`);
+  console.log(`Noir Checker live on port ${PORT} (proxies: ${getProxies().length})`);
 });
